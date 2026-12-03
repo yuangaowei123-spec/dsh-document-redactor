@@ -1,5 +1,18 @@
 # 决策稿：插件启用保险库加密（分支 feat/vault-encryption）
 
+## 现状（2026-12-03 晚，可直接合）
+
+已 rebase 到最新的 `feat/engine-sync-1.6.0`（含 DS v1.7.2 的 IP 默认启用），
+只剩一个提交，回归 **Node 48/48、Python 102/102**。合并就是一次 fast-forward：
+
+```bash
+git checkout feat/engine-sync-1.6.0
+git merge --ff-only feat/vault-encryption      # 或 --no-ff 保留分支痕迹
+```
+
+合并后要做的三件：版本号改 `1.7.0`、补 `RELEASE-NOTES-1.7.0.md`、
+重新出包并替换服务器上的固定文件名（官网链接不用动，仍指向同名文件）。
+
 ## 一句话
 
 mapping 与审计日志在磁盘上改为密文，用户下载时由本机服务解密后给出；历史明文照常可读，
