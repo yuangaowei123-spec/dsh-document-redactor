@@ -11,11 +11,14 @@ import sys
 import tempfile
 import unittest
 
+import vault_env  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'core/scripts'))
 
 from docx import Document  # noqa: E402
 import contract_redactor as R  # noqa: E402
+import _vault as VAULT  # noqa: E402
 import contract_sensitive_detector as D  # noqa: E402
 
 ALL_TYPES = sorted(D.TYPE_META.keys())
@@ -66,10 +69,8 @@ class DocxRoundTrip(unittest.TestCase):
         texts = [p.text for p in Document(self.out).paragraphs]
         self.assertTrue(any('2020.03 — 2025.09' in t for t in texts), texts)
 
-    def test_mapping_is_readable_json(self):
-        import json
-        with open(self.out + '.mapping.json', encoding='utf-8') as f:
-            payload = json.load(f)
+    def test_mapping_is_readable_through_vault(self):
+        payload = VAULT.load(self.out + '.mapping.json')
         self.assertEqual(payload['schema'], 'contract-mapping/v2')
         self.assertGreaterEqual(len(payload['entities']), 5)
 

@@ -43,7 +43,7 @@
     "references/使用说明.md": "267b89d7dc6e216c03865d2bfa1848a1dc87dc6c4dd86e8686c77eb6115c00e8",
     "references/第三方组件与许可声明.md": "cc98946e14db9836226e774efce09ddda80c7abb25cdaa9de8a13dc99776f1c8",
     "references/脱敏规则清单.md": "90bc3e4d7aa081801fc64e74bad2ca8c08ee48355c97ee37f70282c5a83aad0a",
-    "scripts/contract_app_server.py": "0a7a9ae45ff524e51663b3ed7e10c31d1f5ced97b18a46289ffc9a636211cd36",
+    "scripts/contract_app_server.py": "f8f92f61f8cf29aba147578fae6ede5ac200e15ff3b96f3a89e58948e5f71ad5",
     "scripts/contract_app_ui.py": "da9f523ac92436b5436b1495ab928cc9a27c7e85188504d3b9ddcd0153021e8b",
     "scripts/contract_docx_comments.py": "2f3c17fdeaa136bf1f803de5f57334eb4bc93dcf3c3f820eb82b8f3675f45f32",
     "scripts/contract_docx_revisions.py": "49141f615439c31671f4144a64529135fd60319745c1769a805e6a032bfa2b92",
@@ -59,7 +59,7 @@
     "scripts/launcher/README.md": "be24deca73ed71da7eea3133a394ecd921b24d0d4e2c79e43f9ac0e11743b209",
     "scripts/launcher/start.py": "a0748d846c44635c61f984892cbd583157bc903006ef3640e45f043e1a118529",
     "scripts/pdf_vision_ocr": "85a495d25ba90f1a9c5cddd9e40d29ee3ef6e71b3389c2bc1ebb15c1146495aa",
-    "scripts/requirements.txt": "785ade687ef2bf94ea03801c3227d19d98ef6fdc40a8c9e775f0a05259616c0a",
+    "scripts/requirements.txt": "e6cae75c04cc59514abc9ed9bad368c80e58ab99f4f45042201a897f9616419a",
     "scripts/contract_pixel_regions.py": "a3ffe848c1f22d198925af623daf6a866a7ebf7f9c81675131bb91e79284ee36",
     "scripts/contract_pixel_seals.py": "09873a5a2187aa0077c4bb5e87776f5171193a44006323c4e0c4ffc21577b85a",
     "scripts/contract_pixel_extra.py": "033d8d7c70aeb71f6a7a02ad2226f551ee29c0800d874d852d72232c72e2e2da",
@@ -68,7 +68,7 @@
     "scripts/contract_xlsx_ui.py": "49fccee4affaf3b69fdd9464fe1beb79f15a032aa082ab179f3b676e821f3ab3",
     "scripts/contract_xlsx_amounts.py": "98c58102e13a00e3598a8c9ea018d4c1687d5dd01e16cec46702e3bf215afa77",
     "scripts/contract_export_errors.py": "4a2f663f5568d85a15bf55f4ed8f89813b70c97e880e3f622101687b55a0a940",
-    "scripts/_vault.py": "6b0df886fb67442132662d3a17f2ebeb05bf58b1bdd6a87d4aed5b8b14d74067"
+    "scripts/_vault.py": "ddf553b894c0d305690b7391a8d41c7886d95385bc47c70fa7ace9b1b38b9830"
   },
   "adapter_fix": "client.js: allow native mapping confirmation dialogs in the local processing iframe",
   "contribution_20261112": {

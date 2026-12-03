@@ -14,6 +14,8 @@ import sys
 import tempfile
 import unittest
 
+import vault_env  # noqa: F401  （先把密钥钉到临时目录）
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'core/scripts'))
 
@@ -45,8 +47,7 @@ def redact_text(text, custom_terms=None):
                   custom_terms=custom_terms)
     produced = Path(out).read_text(encoding='utf-8') if os.path.exists(out) else ''
     mapping = Path(out + '.mapping.json')
-    items = json.loads(mapping.read_text(encoding='utf-8')).get('items', []) \
-        if mapping.exists() else []
+    items = VAULT.load(mapping).get('items', []) if mapping.exists() else []
     return produced, items
 
 
@@ -64,17 +65,17 @@ class EngineParity(unittest.TestCase):
             theirs = hashlib.sha256((vendor / name).read_bytes()).hexdigest()
             self.assertEqual(ours, theirs, f'{name} 与 DS 端不一致，请用 cp 同步而不是手改')
 
-    def test_plugin_vault_is_plaintext_on_purpose(self):
-        """加密未启用是明确决策（见 _vault.py 文档），不能悄悄变成已加密。"""
-        self.assertFalse(VAULT.available())
-        self.assertEqual(VAULT._MAGIC, b'')
+    def test_plugin_vault_is_encrypted(self):
+        """本分支启用加密：落盘必须是密文，且能读回。"""
+        self.assertTrue(VAULT.available())
         payload = {'schema': 'contract-mapping/v1', 'items': [{'value': '张三'}]}
         temp = tempfile.mkdtemp(prefix='vault-')
         path = os.path.join(temp, 'x.mapping.json')
         VAULT.dump(payload, path)
         raw = Path(path).read_bytes()
-        self.assertFalse(raw.startswith(b'DSV1'))
-        self.assertEqual(json.loads(raw.decode('utf-8')), payload)
+        self.assertTrue(raw.startswith(b'DSV1\x00'))
+        self.assertNotIn('张三'.encode(), raw)
+        self.assertEqual(VAULT.load(path), payload)
 
 
 class NameDetectionFixes(unittest.TestCase):
@@ -139,8 +140,8 @@ class GuardRails(unittest.TestCase):
         self.assertNotIn('孙浩然', out)
         self.assertIn('[手机号码#1]', out)  # 词表只扩姓名，不改变手机号的类型判定
 
-    def test_mapping_and_log_are_readable_json(self):
-        """插件版落盘必须仍是可读 JSON（下载映射/历史列表依赖它）。"""
+    def test_mapping_and_log_are_readable_through_vault(self):
+        """下载与历史列表都经 VAULT 读；密文本身不做 JSON 解析。"""
         _, _ = redact_text('联系人：黄志远手机：【13800001111】\n')
         temp = tempfile.mkdtemp(prefix='mapping-')
         source = os.path.join(temp, 'a.txt')
@@ -148,9 +149,9 @@ class GuardRails(unittest.TestCase):
         out = os.path.join(temp, 'a.out.txt')
         R.redact_file(source=source, selection={'enabled_types': ALL_TYPES}, out_path=out,
                       restore_mode=True, write_log=True, allow_no_replacements=True)
-        for path in (out + '.mapping.json', out + '.redaction.log'):
-            with open(path, 'r', encoding='utf-8') as f:
-                json.load(f)
+        self.assertEqual(VAULT.load(out + '.mapping.json')['schema'],
+                         'contract-mapping/v1')
+        self.assertIn('13800138000', VAULT.load_text(out + '.redaction.log'))
 
 
 if __name__ == '__main__':

@@ -1,35 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""插件版保险库：与 DS 同 API，但**明文落盘**（加密能力暂未启用）。
+"""本地保险库（插件版）：mapping / 审计日志的加密落盘。
 
-为什么是这个形状
+🔴 为什么必须加密
 ----------------
-`contract_redactor.py` / `contract_sensitive_detector.py` 与
-`desens-studio/engine/vendor/` 里的同名文件**逐字节一致**（见 test/engine_sync_test.py）。
-两个文件都 `import _vault as VAULT`，所以只要本模块提供同名同签名的函数，
-引擎源码就不需要为插件改一个字——升级同步 = `cp` 两个文件。
+这些文件里的 ``original`` / ``value`` 就是占位符↔原文的真值表（姓名、手机、
+卡号、金额全在里面）。它们与脱敏稿同目录放在 workspaces，任何能跑本机命令的
+AI 只要 ``cat *.mapping.json`` 就能拿到全部原文——脱敏等于没做。
 
-落盘形态决策（2026-12-03）
---------------------
-DS 端 v1.6.5 起用 Fernet 加密 mapping / 审计日志，密钥在应用数据目录的
-`vault.key`。插件端暂不启用，原因：
+本模块把「含原文的文件」内容整体加密：
 
-1. 插件支持「下载 JSON 格式的映射文件」，落盘改密文后需要同时改下载、
-   历史列表、内嵌还原三处读路径，属产品行为变更，需单独发版验证；
-2. 密钥位置在插件里与 DS 不同（DS 用 `server.WORKSPACES` 的同级目录，
-   插件的数据目录由宿主传入），需要一条确定性的注入路径。
+* 文件名保持 ``*.mapping.json`` / ``*.style-map.json`` 不变 → 所有路径拼接、
+  ``find_sibling_mapping``、meta 里存的路径都不用改；
+* 磁盘上是密文（Fernet，带 ``DSV1\\x00`` 文件头），``cat`` 看到的是乱码；
+* 密钥单独放在应用数据目录的 ``vault.key``（权限 600），不在 workspaces 里；
+* 读时兼容历史明文文件（升级前生成的会话仍能还原），新写入一律密文。
 
-注：`cryptography` 本身不是障碍——它是 `pdfminer.six` 的硬依赖，每个平台都会装到
-（2026-12-03 实测：新建 venv 只按 requirements 安装，Fernet 可直接用）。
-
-因此本模块**故意**保持明文，并在 `available()` 返回 False 表明未加密。
-若要切到真加密：用 DS 的 `_vault.py` 覆盖本文件，让 `key_path()` 指向插件
-数据目录，再把三处读路径改成 `VAULT.load` / 解密后再回。
-
-边界（如实说明）
-----------------
-本模块不做任何加密：mapping / 日志里的占位符↔原文对照在磁盘上可读。
-这是与 DS 端的**已知差异**，不是遗漏；发版说明中必须写明。
+边界（如实说明）：能读写本机文件系统、又知道 vault.key 位置的进程，仍然能
+解密。这是「防止顺手 cat 就拿到明文」的门槛，不是面对本机 root 的密码学隔离。
+要彻底隔离得把密钥放进系统钥匙串并要求用户口令解锁，与「纯本地无人值守
+还原」的架构冲突，暂不做。
 """
 from __future__ import annotations
 
@@ -39,48 +29,88 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-# 与 DS 端保持同名属性：DS 用它会话判断"内嵌 mapping 是否已加密"。
-# 这里给空前缀，`raw.startswith(b"")` 恒真，随后走恒等 "解密" —— 等价于直接
-# 按 UTF-8 明文解析，不改变内嵌 mapping 的现有格式。
-_MAGIC = b""
+# 密文文件头：既能快速判断是否加密，也避免把二进制误当 UTF-8 文本读。
+_MAGIC = b"DSV1\x00"
 
-
-class _IdentityCipher:
-    """恒等密码：让 DS 的 encrypt/decrypt 调用点保持可运行，语义为明文。"""
-
-    def encrypt(self, data: bytes) -> bytes:
-        return data
-
-    def decrypt(self, data: bytes) -> bytes:
-        return data
-
-
-def _fernet() -> "_IdentityCipher":
-    return _IdentityCipher()
-
-
-def available() -> bool:
-    """插件版未启用加密。"""
-    return False
+_key_cache: dict = {}
 
 
 def key_path() -> Path:
-    """未启用加密时没有密钥；保留函数以对齐 DS 的导入面。"""
-    raise RuntimeError("插件版保险库未启用加密，没有密钥文件")
+    """密钥放在插件数据目录（与 workspaces 同级，不在会话目录内）。
+
+    插件里没有 DS 的 `server.WORKSPACES`，所以由 runtime.py 在启动子进程前
+    注入 `DOCUMENT_REDACTOR_DATA_ROOT`；环境变量缺失时才回退到平台数据目录，
+    避免把密钥写进任意当前目录。
+    """
+    root = os.environ.get("DOCUMENT_REDACTOR_DATA_ROOT")
+    if root:
+        return Path(root).expanduser().resolve() / "vault.key"
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path.home() / "Library" / "Application Support"
+    return base / "document-redactor" / "vault.key"
+
+
+def _fernet():
+    """取（必要时生成）Fernet 实例；同一路径进程内缓存，避免每次读写都读盘。"""
+    from cryptography.fernet import Fernet  # 延迟导入：无 cryptography 时只在用到才报
+
+    kp = key_path()
+    cache_key = str(kp)
+    if cache_key in _key_cache:
+        return _key_cache[cache_key]
+    kp.parent.mkdir(parents=True, exist_ok=True)
+    if kp.exists():
+        key = kp.read_bytes().strip()
+    else:
+        key = Fernet.generate_key()
+        fd, stage = tempfile.mkstemp(prefix=".vault-", suffix=".tmp", dir=str(kp.parent))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(key + b"\n")
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.chmod(stage, 0o600)      # 关键：除属主外谁都不能读密钥
+            except OSError:
+                pass
+            os.replace(stage, kp)
+        except Exception:
+            if os.path.exists(stage):
+                os.unlink(stage)
+            raise
+    f = Fernet(key)
+    _key_cache[cache_key] = f
+    return f
+
+
+def available() -> bool:
+    try:
+        from cryptography.fernet import Fernet  # noqa: F401
+        return True
+    except Exception:
+        return False
 
 
 def is_encrypted(path) -> bool:
-    return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(len(_MAGIC)) == _MAGIC
+    except OSError:
+        return False
 
 
 def dump(obj: Any, path, indent: int = 2) -> str:
-    """明文原子写 JSON（原子性沿用 DS 的实现，避免并发读到半截文件）。"""
+    """把对象以密文原子写入 path（原子写，避免并发读到半截文件）。返回 str(path)。"""
+    raw = json.dumps(obj, ensure_ascii=False, indent=indent).encode("utf-8")
+    cipher = _fernet().encrypt(raw)
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd, stage = tempfile.mkstemp(prefix=".json-", suffix=".tmp", dir=str(p.parent))
+    fd, stage = tempfile.mkstemp(prefix=".vault-", suffix=".tmp", dir=str(p.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=indent)
+        with os.fdopen(fd, "wb") as f:
+            f.write(_MAGIC + cipher)
             f.flush()
             os.fsync(f.fileno())
         os.replace(stage, p)
@@ -92,27 +122,29 @@ def dump(obj: Any, path, indent: int = 2) -> str:
 
 
 def load(path):
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    """读文件并反序列化：新密文先解密，历史明文直接解析。"""
+    data = Path(path).read_bytes()
+    if data.startswith(_MAGIC):
+        try:
+            raw = _fernet().decrypt(data[len(_MAGIC):])
+        except Exception as exc:
+            raise RuntimeError(
+                "mapping 解密失败：密钥丢失或文件损坏（%s）。"
+                "若这个文件来自旧版本且未加密，请删除后重新脱敏。" % type(exc).__name__
+            ) from exc
+        return json.loads(raw.decode("utf-8"))
+    # 兼容升级前遗留的明文文件
+    return json.loads(data.decode("utf-8"))
 
 
 def dump_text(text: str, path) -> str:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, stage = tempfile.mkstemp(prefix=".log-", suffix=".tmp", dir=str(p.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(stage, p)
-    except Exception:
-        if os.path.exists(stage):
-            os.unlink(stage)
-        raise
-    return str(p)
+    """审计日志等非 JSON 文本的加密写。"""
+    return dump({"text": text}, path, indent=0)
 
 
 def load_text(path) -> str:
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
+    """读加密的审计日志文本；历史明文原样返回。"""
+    obj = load(path)
+    if isinstance(obj, dict) and set(obj.keys()) == {"text"} and isinstance(obj["text"], str):
+        return obj["text"]
+    return obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)

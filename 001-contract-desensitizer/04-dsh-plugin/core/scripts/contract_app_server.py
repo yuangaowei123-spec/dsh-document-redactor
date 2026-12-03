@@ -40,6 +40,29 @@ from typing import Any, Dict, List, Optional, Tuple
 from contract_ui_notices import EXPORT_REVIEW_NOTICE, EXPORT_UNRECOGNIZED_NOTE
 from contract_export_errors import ExportFailure, file_failure, with_export_context
 
+# 保险库：mapping / 审计日志在磁盘上是密文；下载时再解密给用户。
+try:
+    import _vault as VAULT
+except Exception:            # cryptography 缺失或旧环境：退回"按明文处理"
+    VAULT = None
+
+
+def _download_payload(target: str, data: bytes) -> bytes:
+    """下载前的解密：磁盘密文 → 用户拿到可读 JSON/文本。
+
+    文件名、扩展名、Content-Disposition 都不变，用户看到的仍是
+    `*.mapping.json` 明文（下载是显式动作，且在本机）。
+    """
+    if VAULT is None or not data.startswith(getattr(VAULT, "_MAGIC", b"\x00")):
+        return data
+    try:
+        if target.endswith(".log"):
+            return VAULT.load_text(target).encode("utf-8")
+        payload = VAULT.load(target)
+        return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    except Exception:
+        return data
+
 # 复用 detector / redactor 的离线算法、改写器、还原器
 import contract_sensitive_detector as D
 import contract_review_ext as review_ext
@@ -1233,8 +1256,12 @@ class AppHandler(BaseHTTPRequestHandler):
             if not fn.endswith(".mapping.json"):
                 continue
             try:
-                with open(os.path.join(out_dir, fn), encoding="utf-8") as f:
-                    d = json.load(f)
+                path = os.path.join(out_dir, fn)
+                if VAULT is not None and VAULT.is_encrypted(path):
+                    d = VAULT.load(path)
+                else:
+                    with open(path, encoding="utf-8") as f:
+                        d = json.load(f)
                 src = d.get("source") or {}
                 meta["filename"] = src.get("name") or d.get("filename") or ""
                 meta["when"] = str(d.get("generated_at") or "")[:19].replace("T", " ")
@@ -1531,6 +1558,7 @@ class AppHandler(BaseHTTPRequestHandler):
             except OSError as exc:
                 self._send_json(file_failure(exc, stage="读取下载文件").payload(), 404 if isinstance(exc, FileNotFoundError) else 500)
                 return
+            data = _download_payload(target, data)
             ctype = "application/octet-stream"
             ext = os.path.splitext(target)[1].lower()
             if ext == ".docx":
@@ -1606,6 +1634,7 @@ class AppHandler(BaseHTTPRequestHandler):
             except OSError as exc:
                 self._send_json(file_failure(exc, stage="读取下载文件").payload(), 404 if isinstance(exc, FileNotFoundError) else 500)
                 return
+            data = _download_payload(target, data)
             ctype = "application/octet-stream"
             ext = os.path.splitext(target)[1].lower()
             if ext == ".docx":

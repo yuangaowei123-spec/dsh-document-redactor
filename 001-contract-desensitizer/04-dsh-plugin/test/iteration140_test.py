@@ -78,8 +78,8 @@ class InstallationCompatibility(unittest.TestCase):
         self.assertIn(b'coding: utf-8', first_lines)
         text = raw.decode('utf-8')
         self.assertIn('rapidocr==3.9.2', text)
-        # 16 → 15：v1.6.0 起 PDF 用 Pillow 合成，requirements 去掉了 reportlab
-        self.assertEqual(len([x for x in text.splitlines() if x.strip() and not x.startswith('#')]), 15)
+        # 15 → 16：启用保险库，显式声明 cryptography（pdfminer.six 本就依赖它）
+        self.assertEqual(len([x for x in text.splitlines() if x.strip() and not x.startswith('#')]), 16)
 
     def test_unapproved_download_source_rejected_before_environment_changes(self):
         with patch.object(runtime.subprocess, 'run') as run:

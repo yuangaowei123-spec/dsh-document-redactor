@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import vault_env  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'core/scripts'))
 

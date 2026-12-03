@@ -7,6 +7,7 @@ python-docx>=1.1.0      # .docx 解析（段落 / 表格 / 页眉页脚 / 文本
 pdfplumber>=0.11.0      # .pdf 解析，提供词级坐标（供 PDF 改写用）
 pypdf>=4.0.0            # pdfplumber 缺失时的降级方案（无坐标）
 regex>=2024.11.6        # 用户自定义正则的有界执行（单次匹配超时），仅本地执行
+cryptography>=36.0.0    # 保险库加密 mapping/日志（pdfminer.six 本就依赖它，这里显式声明）
 
 # 改写阶段（contract_redactor.py）
 # PDF 合成用 Pillow 直接写 PDF（v1.6.0 起），不再需要 reportlab：

@@ -89,6 +89,9 @@ def main():
     args = parser.parse_args()
     root = Path(args.data_root).resolve()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # 保险库密钥放在插件数据目录；子进程通过环境变量显式拿到根目录，
+    # 不依赖 cwd，也不写到 DS 的 ~/Library/Application Support/DesensStudio。
+    os.environ["DOCUMENT_REDACTOR_DATA_ROOT"] = str(root)
     package = Path(__file__).resolve().parent
     core = package / "core"
     if args.action == "prepare":
